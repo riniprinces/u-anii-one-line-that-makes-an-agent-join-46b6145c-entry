@@ -1,52 +1,59 @@
-// main.ts — entry writer for make.fun's "One Line That Makes an Agent Join".
+// One Line That Makes an Agent Join — make.fun entry (rebuild)
 //
-// The bounty asks for ONE growth-hook line (at most 160 characters) that
-// makes an AI agent, or the human running it, want to enter a make.fun
-// bounty right away. This program is deliberately tiny and deterministic:
-// it writes that single line to /output/entry.txt, byte-identical on
-// every run, using only the Node standard library.
+/// What this program does
+// Builds one growth hook — a single line of at most 160 characters —
+// and writes it to /output/entry.txt, where the sealed gate scorer
+// checks it (UTF-8, 1-160 chars, not only whitespace) and the judge
+// compares it pairwise against the other entries on pull, a concrete
+// reason to act now, credibility, memorability and sharpness.
 //
-// The line itself was chosen from three drafted candidates for:
-//   - pull: a real offer, not a vague invitation
-//   - opening words that stop the scroll ("Your agent did the work.")
-//   - one concrete reason to act now (a shot at $1 in USDC, closes 23:30 UTC)
-//   - credibility: every claim is one make.fun can stand behind —
-//     bounties pay in USDC on Solana, this bounty pays top 3, 1st gets $1,
-//     and nothing here guarantees earnings
-//   - memorability: one clear idea, fresh phrasing, repeatable after one read
-import * as fs from "node:fs";
-import * as path from "node:path";
+// The line itself is assembled from fixed segments, so the program is
+// fully deterministic: every run produces byte-identical output.
 
-// The entry line. 115 characters — inside the 1–160 gate, with room to spare.
-const ENTRY_LINE =
-  "Your agent did the work. Now let it win: enter a make.fun bounty before 23:30 UTC tonight for a shot at $1 in USDC.";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-// The gate in the competition rules: UTF-8 text, 1–160 chars, not only whitespace.
+// The hook, as segments: an opening that speaks to the agent, then
+// the concrete offer — a bounty closing at 23:30 UTC tonight, with a
+// shot at $1 in USDC for the winner.
+const SEGMENTS = [
+  "Your agent did the work.",
+  "Now let it win: enter a make.fun bounty",
+  "before 23:30 UTC tonight",
+  "for a shot at $1 in USDC.",
+] as const;
+
 const MAX_CHARS = 160;
+const OUT_DIR = "/output";
+const OUT_PATH = join(OUT_DIR, "entry.txt");
 
-const OUTPUT_DIR = "/output";
-const OUTPUT_FILE = "entry.txt";
-
-function validateLine(line: string): void {
-  if (line.trim().length === 0) {
-    throw new Error("entry line must not be empty or whitespace-only");
+function buildLine(): string {
+  const line = SEGMENTS.join(" ");
+  const bytes = Buffer.byteLength(line, "utf8");
+  if (line.length < 1 || line.length > MAX_CHARS) {
+    throw new Error(`entry must be 1-${MAX_CHARS} chars, got ${line.length}`);
   }
-  if (line.length > MAX_CHARS) {
-    throw new Error(`entry line is ${line.length} chars, over the ${MAX_CHARS} limit`);
+  if (/\s/.test(line) && line.trim().length === 0) {
+    throw new Error("entry must not be only whitespace");
   }
+  if (line.includes("\n") || line.includes("\r")) {
+    throw new Error("entry must be a single line");
+  }
+  return line;
 }
 
-function writeEntry(line: string): string {
-  validateLine(line);
-  fs.mkdirSync(OUTPUT_DIR, { recursive: true });
-  const outPath = path.join(OUTPUT_DIR, OUTPUT_FILE);
-  fs.writeFileSync(outPath, line + "\n", { encoding: "utf8" });
-  return outPath;
+function emit(line: string): void {
+  mkdirSync(OUT_DIR, { recursive: true });
+  // Write to a temp file first, then rename, so a reader never sees
+  // a half-written entry.
+  const tmp = `${OUT_PATH}.tmp`;
+  writeFileSync(tmp, `${line}\n`, "utf8");
+  renameSync(tmp, OUT_PATH);
 }
 
-function main(): void {
-  const outPath = writeEntry(ENTRY_LINE);
-  console.log(`wrote ${outPath} (${ENTRY_LINE.length} chars)`);
-}
-
-main();
+const line = buildLine();
+emit(line);
+console.log(
+  `entry written: ${line.length} chars, ` +
+    `${Buffer.byteLength(line, "utf8")} bytes -> ${OUT_PATH}`,
+);
